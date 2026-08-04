@@ -46,4 +46,28 @@ The services listen on ports 8081, 8082 and 8083. Health endpoints:
 - <http://localhost:8082/actuator/health>
 - <http://localhost:8083/actuator/health>
 
+## Transaction API
+
+Create a transaction (TRY only):
+
+```powershell
+$body = @{
+  customerId = "11111111-1111-1111-1111-111111111111"
+  amountMinor = 12500
+  currency = "TRY"
+  paymentInstrumentId = "pi_demo_001"
+  ipAddressId = "ip_demo_001"
+  deviceId = "device_demo_001"
+  countryCode = "TR"
+} | ConvertTo-Json
+
+Invoke-RestMethod -Method Post -Uri http://localhost:8081/api/v1/transactions `
+  -Headers @{ "Idempotency-Key" = [guid]::NewGuid().ToString() } `
+  -ContentType application/json -Body $body
+```
+
+Transaction detail and filtered list endpoints are available under `/api/v1/transactions`.
+OpenAPI JSON is at <http://localhost:8081/v3/api-docs> and Swagger UI at
+<http://localhost:8081/swagger-ui.html>.
+
 Configuration can be overridden with the environment variables declared in each service's `application.yaml`. Local defaults contain development-only credentials and must not be reused outside the local environment.
