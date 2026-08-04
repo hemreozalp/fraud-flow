@@ -1,3 +1,27 @@
+server:
+  port: ${CASE_SERVICE_PORT:8083}
+
 spring:
   application:
     name: case-service
+  datasource:
+    url: ${CASE_DB_URL:jdbc:postgresql://localhost:5432/case_db}
+    username: ${CASE_DB_USERNAME:case_user}
+    password: ${CASE_DB_PASSWORD:case_password}
+  jpa:
+    open-in-view: false
+    hibernate:
+      ddl-auto: validate
+  kafka:
+    bootstrap-servers: ${KAFKA_BOOTSTRAP_SERVERS:localhost:9092}
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info,metrics
+  endpoint:
+    health:
+      probes:
+        enabled: true
+      show-details: always

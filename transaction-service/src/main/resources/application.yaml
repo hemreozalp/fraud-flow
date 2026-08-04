@@ -1,3 +1,27 @@
+server:
+  port: ${TRANSACTION_SERVICE_PORT:8081}
+
 spring:
   application:
     name: transaction-service
+  datasource:
+    url: ${TRANSACTION_DB_URL:jdbc:postgresql://localhost:5432/transaction_db}
+    username: ${TRANSACTION_DB_USERNAME:transaction_user}
+    password: ${TRANSACTION_DB_PASSWORD:transaction_password}
+  jpa:
+    open-in-view: false
+    hibernate:
+      ddl-auto: validate
+  kafka:
+    bootstrap-servers: ${KAFKA_BOOTSTRAP_SERVERS:localhost:9092}
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info,metrics
+  endpoint:
+    health:
+      probes:
+        enabled: true
+      show-details: always
