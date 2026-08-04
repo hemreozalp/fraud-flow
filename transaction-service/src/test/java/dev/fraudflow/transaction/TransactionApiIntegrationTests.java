@@ -3,6 +3,7 @@ package dev.fraudflow.transaction;
 import dev.fraudflow.contracts.EventTopic;
 import dev.fraudflow.transaction.domain.IdempotencyRepository;
 import dev.fraudflow.transaction.domain.TransactionRepository;
+import dev.fraudflow.transaction.domain.RiskEvidenceRepository;
 import org.apache.kafka.clients.consumer.ConsumerConfig;
 import org.apache.kafka.clients.consumer.ConsumerRecord;
 import org.apache.kafka.clients.consumer.ConsumerRecords;
@@ -51,6 +52,9 @@ class TransactionApiIntegrationTests {
     IdempotencyRepository idempotencyRepository;
 
     @Autowired
+    RiskEvidenceRepository riskEvidenceRepository;
+
+    @Autowired
     KafkaConnectionDetails kafkaConnectionDetails;
 
     KafkaConsumer<String, String> consumer;
@@ -58,6 +62,7 @@ class TransactionApiIntegrationTests {
     @BeforeEach
     void setUp() {
         idempotencyRepository.deleteAll();
+        riskEvidenceRepository.deleteAll();
         transactionRepository.deleteAll();
         consumer = new KafkaConsumer<>(Map.of(
                 ConsumerConfig.BOOTSTRAP_SERVERS_CONFIG,

@@ -1,6 +1,7 @@
 package dev.fraudflow.transaction.domain;
 
 import dev.fraudflow.contracts.Currency;
+import dev.fraudflow.contracts.RiskDecision;
 import dev.fraudflow.contracts.TransactionStatus;
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
@@ -125,5 +126,33 @@ public class TransactionEntity {
     public void changeStatus(TransactionStatus newStatus, Instant changedAt) {
         this.status = newStatus;
         this.updatedAt = changedAt;
+    }
+
+    public boolean applyRiskDecision(RiskDecision decision, Instant changedAt) {
+        if (status != TransactionStatus.PENDING_RISK) {
+            return false;
+        }
+        TransactionStatus newStatus = switch (decision) {
+            case ALLOW -> TransactionStatus.APPROVED;
+            case REVIEW -> TransactionStatus.UNDER_REVIEW;
+            case BLOCK -> TransactionStatus.BLOCKED;
+        };
+        changeStatus(newStatus, changedAt);
+        return true;
+    }
+
+    public boolean applyReviewResolution(RiskDecision decision, Instant changedAt) {
+        if (status == TransactionStatus.APPROVED || status == TransactionStatus.BLOCKED) {
+            return false;
+        }
+        if (status != TransactionStatus.UNDER_REVIEW) {
+            throw new IllegalStateException("Transaction is not under review");
+        }
+        if (decision != RiskDecision.ALLOW && decision != RiskDecision.BLOCK) {
+            throw new IllegalArgumentException("Review resolution must be ALLOW or BLOCK");
+        }
+        changeStatus(decision == RiskDecision.ALLOW
+                ? TransactionStatus.APPROVED : TransactionStatus.BLOCKED, changedAt);
+        return true;
     }
 }

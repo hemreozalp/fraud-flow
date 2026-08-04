@@ -77,4 +77,11 @@ with one atomic Lua script and publishes `payments.risk-decision-made.v1`. Custo
 `{customerId}` Redis hash tag. The current rules and score thresholds are documented in
 `roadmap.md`; device history has a rolling 30-day TTL and temporary blocks last 15 minutes.
 
+## Case API
+
+Case Service creates an open case for `REVIEW`, an auto-closed record for `BLOCK`, and no case for
+`ALLOW`. List and detail endpoints are under `/api/v1/cases`. Resolve an open case with
+`POST /api/v1/cases/{id}/resolution`, an `Idempotency-Key` header, and an `ALLOW` or `BLOCK`
+decision. Swagger UI is available at <http://localhost:8083/swagger-ui.html>.
+
 Configuration can be overridden with the environment variables declared in each service's `application.yaml`. Local defaults contain development-only credentials and must not be reused outside the local environment.

@@ -2,6 +2,8 @@ package dev.fraudflow.transaction.application;
 
 import dev.fraudflow.contracts.EventEnvelope;
 import dev.fraudflow.contracts.EventKind;
+import dev.fraudflow.contracts.ReviewResolvedV1;
+import dev.fraudflow.contracts.RiskDecisionMadeV1;
 import dev.fraudflow.contracts.TransactionCreatedV1;
 import dev.fraudflow.contracts.TransactionStatus;
 import dev.fraudflow.transaction.api.CreateTransactionRequest;
@@ -11,12 +13,15 @@ import dev.fraudflow.transaction.domain.IdempotencyId;
 import dev.fraudflow.transaction.domain.IdempotencyRepository;
 import dev.fraudflow.transaction.domain.TransactionEntity;
 import dev.fraudflow.transaction.domain.TransactionRepository;
+import dev.fraudflow.transaction.domain.RiskEvidenceEntity;
+import dev.fraudflow.transaction.domain.RiskEvidenceRepository;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Sort;
 import org.springframework.data.jpa.domain.Specification;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.support.TransactionTemplate;
 import tools.jackson.databind.ObjectMapper;
 
@@ -39,6 +44,7 @@ public class TransactionService {
 
     private final TransactionRepository transactionRepository;
     private final IdempotencyRepository idempotencyRepository;
+    private final RiskEvidenceRepository riskEvidenceRepository;
     private final TransactionEventPublisher eventPublisher;
     private final ObjectMapper objectMapper;
     private final Clock clock;
@@ -47,12 +53,14 @@ public class TransactionService {
 
     public TransactionService(TransactionRepository transactionRepository,
                               IdempotencyRepository idempotencyRepository,
+                              RiskEvidenceRepository riskEvidenceRepository,
                               TransactionEventPublisher eventPublisher,
                               ObjectMapper objectMapper,
                               Clock clock,
                               PlatformTransactionManager transactionManager) {
         this.transactionRepository = transactionRepository;
         this.idempotencyRepository = idempotencyRepository;
+        this.riskEvidenceRepository = riskEvidenceRepository;
         this.eventPublisher = eventPublisher;
         this.objectMapper = objectMapper;
         this.clock = clock;
@@ -72,12 +80,14 @@ public class TransactionService {
         }
     }
 
+    @Transactional(readOnly = true)
     public TransactionResponse get(UUID id) {
         return transactionRepository.findById(id)
                 .map(TransactionMapper::toResponse)
                 .orElseThrow(() -> new ResourceNotFoundException("Transaction not found: " + id));
     }
 
+    @Transactional(readOnly = true)
     public Page<TransactionResponse> search(TransactionStatus status, UUID customerId,
                                             Instant createdFrom, Instant createdTo,
                                             int page, int size) {
@@ -89,6 +99,31 @@ public class TransactionService {
         );
         PageRequest pageable = PageRequest.of(page, size, Sort.by(Sort.Direction.DESC, "createdAt"));
         return transactionRepository.findAll(specification, pageable).map(TransactionMapper::toResponse);
+    }
+
+    @Transactional
+    public void applyRiskDecision(EventEnvelope<RiskDecisionMadeV1> event) {
+        if (riskEvidenceRepository.existsById(event.eventId())) {
+            return;
+        }
+        RiskDecisionMadeV1 decision = event.payload();
+        TransactionEntity transaction = transactionRepository.findById(decision.transactionId())
+                .orElseThrow(() -> new ResourceNotFoundException(
+                        "Transaction not found for risk decision: " + decision.transactionId()));
+        Instant receivedAt = clock.instant();
+        boolean applied = transaction.applyRiskDecision(decision.decision(), receivedAt);
+        riskEvidenceRepository.save(new RiskEvidenceEntity(
+                event.eventId(), decision.transactionId(), decision.decision(), decision.score(),
+                decision.reasons(), event.occurredAt(), receivedAt, !applied));
+    }
+
+    @Transactional
+    public void applyReviewResolution(EventEnvelope<ReviewResolvedV1> event) {
+        ReviewResolvedV1 resolution = event.payload();
+        TransactionEntity transaction = transactionRepository.findById(resolution.transactionId())
+                .orElseThrow(() -> new ResourceNotFoundException(
+                        "Transaction not found for review resolution: " + resolution.transactionId()));
+        transaction.applyReviewResolution(resolution.decision(), clock.instant());
     }
 
     private CreateTransactionResult createInTransaction(CreateTransactionRequest request,

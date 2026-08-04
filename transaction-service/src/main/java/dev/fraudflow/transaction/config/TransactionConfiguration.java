@@ -18,7 +18,21 @@ public class TransactionConfiguration {
 
     @Bean
     NewTopic transactionCreatedTopic() {
-        return TopicBuilder.name(EventTopic.TRANSACTION_CREATED.value())
+        return topic(EventTopic.TRANSACTION_CREATED);
+    }
+
+    @Bean
+    NewTopic riskDecisionTopic() {
+        return topic(EventTopic.RISK_DECISION_MADE);
+    }
+
+    @Bean
+    NewTopic reviewResolvedTopic() {
+        return topic(EventTopic.REVIEW_RESOLVED);
+    }
+
+    private static NewTopic topic(EventTopic topic) {
+        return TopicBuilder.name(topic.value())
                 .partitions(3)
                 .replicas(1)
                 .build();
