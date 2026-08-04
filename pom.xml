@@ -22,6 +22,7 @@
         <module>transaction-service</module>
         <module>risk-service</module>
         <module>case-service</module>
+        <module>system-tests</module>
     </modules>
 
     <properties>

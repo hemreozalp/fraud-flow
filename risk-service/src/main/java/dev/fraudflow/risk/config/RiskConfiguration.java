@@ -2,6 +2,7 @@ package dev.fraudflow.risk.config;
 
 import dev.fraudflow.contracts.EventTopic;
 import dev.fraudflow.risk.application.UnsupportedEventException;
+import io.micrometer.core.instrument.MeterRegistry;
 import org.apache.kafka.clients.admin.NewTopic;
 import org.apache.kafka.common.TopicPartition;
 import org.springframework.context.annotation.Bean;
@@ -60,10 +61,14 @@ public class RiskConfiguration {
 
     @Bean
     DefaultAfterRollbackProcessor<String, String> afterRollbackProcessor(
-            KafkaTemplate<String, String> kafkaTemplate) {
+            KafkaTemplate<String, String> kafkaTemplate,
+            MeterRegistry meterRegistry) {
         DeadLetterPublishingRecoverer recoverer = new DeadLetterPublishingRecoverer(
                 kafkaTemplate,
-                (record, exception) -> new TopicPartition(record.topic() + ".dlt", record.partition()));
+                (record, exception) -> {
+                    meterRegistry.counter("fraudflow.kafka.dlt", "topic", record.topic()).increment();
+                    return new TopicPartition(record.topic() + ".dlt", record.partition());
+                });
         DefaultAfterRollbackProcessor<String, String> processor = new DefaultAfterRollbackProcessor<>(
                 recoverer, new SequenceBackOff(1000, 5000, 30000), kafkaTemplate, true);
         processor.addNotRetryableExceptions(

@@ -1,6 +1,7 @@
 package dev.fraudflow.cases.config;
 
 import dev.fraudflow.contracts.EventTopic;
+import io.micrometer.core.instrument.MeterRegistry;
 import org.apache.kafka.clients.admin.NewTopic;
 import org.apache.kafka.common.TopicPartition;
 import org.springframework.kafka.config.ConcurrentKafkaListenerContainerFactory;
@@ -49,10 +50,14 @@ public class CaseConfiguration {
     }
 
     @Bean
-    DefaultErrorHandler kafkaErrorHandler(KafkaTemplate<String, String> kafkaTemplate) {
+    DefaultErrorHandler kafkaErrorHandler(KafkaTemplate<String, String> kafkaTemplate,
+                                          MeterRegistry meterRegistry) {
         DeadLetterPublishingRecoverer recoverer = new DeadLetterPublishingRecoverer(
                 kafkaTemplate,
-                (record, exception) -> new TopicPartition(record.topic() + ".dlt", record.partition()));
+                (record, exception) -> {
+                    meterRegistry.counter("fraudflow.kafka.dlt", "topic", record.topic()).increment();
+                    return new TopicPartition(record.topic() + ".dlt", record.partition());
+                });
         DefaultErrorHandler errorHandler = new DefaultErrorHandler(
                 recoverer, new SequenceBackOff(1000, 5000, 30000));
         errorHandler.addNotRetryableExceptions(IllegalArgumentException.class);

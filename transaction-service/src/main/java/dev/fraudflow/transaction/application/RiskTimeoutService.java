@@ -6,6 +6,8 @@ import dev.fraudflow.contracts.RiskEvaluationTimedOutV1;
 import dev.fraudflow.contracts.TransactionStatus;
 import dev.fraudflow.transaction.domain.TransactionEntity;
 import dev.fraudflow.transaction.domain.TransactionRepository;
+import io.micrometer.core.instrument.Counter;
+import io.micrometer.core.instrument.MeterRegistry;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.PlatformTransactionManager;
@@ -24,15 +26,18 @@ public class RiskTimeoutService {
     private final TransactionEventPublisher eventPublisher;
     private final Clock clock;
     private final TransactionTemplate transactionTemplate;
+    private final Counter timeoutCounter;
 
     public RiskTimeoutService(TransactionRepository transactionRepository,
                               TransactionEventPublisher eventPublisher,
                               Clock clock,
-                              PlatformTransactionManager transactionManager) {
+                              PlatformTransactionManager transactionManager,
+                              MeterRegistry meterRegistry) {
         this.transactionRepository = transactionRepository;
         this.eventPublisher = eventPublisher;
         this.clock = clock;
         this.transactionTemplate = new TransactionTemplate(transactionManager);
+        this.timeoutCounter = meterRegistry.counter("fraudflow.risk.timeouts");
     }
 
     @Scheduled(fixedDelayString = "${fraudflow.risk-timeout.scan-delay-ms:5000}")
@@ -60,5 +65,6 @@ public class RiskTimeoutService {
         eventPublisher.publishRiskTimeout(new EventEnvelope<>(
                 UUID.randomUUID(), EventKind.RISK_EVALUATION_TIMED_OUT.value(), 1,
                 now, UUID.randomUUID(), payload));
+        timeoutCounter.increment();
     }
 }

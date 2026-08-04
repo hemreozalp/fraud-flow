@@ -1,0 +1,106 @@
+@transactionUrl = http://localhost:8081
+@riskUrl = http://localhost:8082
+@caseUrl = http://localhost:8083
+@customerId = 11111111-1111-1111-1111-111111111111
+@correlationId = 22222222-2222-2222-2222-222222222222
+@createKey = create-demo-001
+@caseId = replace-with-case-id
+
+### Service health
+GET {{transactionUrl}}/actuator/health
+
+###
+GET {{riskUrl}}/actuator/health
+
+###
+GET {{caseUrl}}/actuator/health
+
+### ALLOW transaction
+POST {{transactionUrl}}/api/v1/transactions
+Content-Type: application/json
+Idempotency-Key: {{createKey}}
+X-Correlation-Id: {{correlationId}}
+
+{
+  "customerId": "{{customerId}}",
+  "amountMinor": 12500,
+  "currency": "TRY",
+  "paymentInstrumentId": "pi-demo-allow",
+  "ipAddressId": "ip-demo-allow",
+  "deviceId": "device-demo-allow",
+  "countryCode": "TR"
+}
+
+### Idempotent replay: same key and canonical content returns the stored 202 response
+POST {{transactionUrl}}/api/v1/transactions
+Content-Type: application/json
+Idempotency-Key: {{createKey}}
+
+{
+  "customerId": "{{customerId}}",
+  "amountMinor": 12500,
+  "currency": "TRY",
+  "paymentInstrumentId": "pi-demo-allow",
+  "ipAddressId": "ip-demo-allow",
+  "deviceId": "device-demo-allow",
+  "countryCode": "TR"
+}
+
+### REVIEW transaction: 1,000,000 minor units on a new device scores 50
+POST {{transactionUrl}}/api/v1/transactions
+Content-Type: application/json
+Idempotency-Key: create-review-001
+
+{
+  "customerId": "33333333-3333-3333-3333-333333333333",
+  "amountMinor": 1000000,
+  "currency": "TRY",
+  "paymentInstrumentId": "pi-demo-review",
+  "ipAddressId": "ip-demo-review",
+  "deviceId": "device-demo-review",
+  "countryCode": "TR"
+}
+
+### Find the review case; copy its id into caseId above
+GET {{caseUrl}}/api/v1/cases?customerId=33333333-3333-3333-3333-333333333333&status=OPEN
+
+### Resolve review
+POST {{caseUrl}}/api/v1/cases/{{caseId}}/resolution
+Content-Type: application/json
+Idempotency-Key: resolve-demo-001
+X-Correlation-Id: 44444444-4444-4444-4444-444444444444
+
+{
+  "decision": "ALLOW",
+  "note": "Verified with the customer"
+}
+
+### Automatic BLOCK: current amount also crosses the ten-minute aggregate threshold
+POST {{transactionUrl}}/api/v1/transactions
+Content-Type: application/json
+Idempotency-Key: create-block-001
+
+{
+  "customerId": "55555555-5555-5555-5555-555555555555",
+  "amountMinor": 2000000,
+  "currency": "TRY",
+  "paymentInstrumentId": "pi-demo-block",
+  "ipAddressId": "ip-demo-block",
+  "deviceId": "device-demo-block",
+  "countryCode": "TR"
+}
+
+### Filtered transaction and case lists
+GET {{transactionUrl}}/api/v1/transactions?status=UNDER_REVIEW&page=0&size=20
+
+###
+GET {{caseUrl}}/api/v1/cases?type=AUTO_BLOCK&page=0&size=20
+
+### Metrics added for production-pattern inspection
+GET {{transactionUrl}}/actuator/metrics/fraudflow.outbox.backlog
+
+###
+GET {{riskUrl}}/actuator/metrics/fraudflow.risk.decisions
+
+###
+GET {{caseUrl}}/actuator/metrics/fraudflow.kafka.dlt

@@ -8,6 +8,7 @@ import dev.fraudflow.contracts.TransactionCreatedV1;
 import dev.fraudflow.risk.application.RiskEngine;
 import dev.fraudflow.risk.application.RiskEvaluation;
 import dev.fraudflow.risk.application.UnsupportedEventException;
+import io.micrometer.core.instrument.MeterRegistry;
 import org.springframework.kafka.annotation.KafkaListener;
 import org.springframework.kafka.core.KafkaTemplate;
 import org.springframework.kafka.support.KafkaHeaders;
@@ -31,15 +32,18 @@ public class TransactionCreatedConsumer {
     private final RiskEngine riskEngine;
     private final KafkaTemplate<String, String> kafkaTemplate;
     private final Clock clock;
+    private final MeterRegistry meterRegistry;
 
     public TransactionCreatedConsumer(ObjectMapper objectMapper,
                                       RiskEngine riskEngine,
                                       KafkaTemplate<String, String> kafkaTemplate,
-                                      Clock clock) {
+                                      Clock clock,
+                                      MeterRegistry meterRegistry) {
         this.objectMapper = objectMapper;
         this.riskEngine = riskEngine;
         this.kafkaTemplate = kafkaTemplate;
         this.clock = clock;
+        this.meterRegistry = meterRegistry;
     }
 
     @KafkaListener(topics = "payments.transaction-created.v1")
@@ -52,6 +56,8 @@ public class TransactionCreatedConsumer {
         validate(event, key);
 
         RiskEvaluation evaluation = riskEngine.evaluate(event.payload(), event.occurredAt());
+        meterRegistry.counter("fraudflow.risk.decisions", "decision",
+                evaluation.decision().name()).increment();
         RiskDecisionMadeV1 payload = new RiskDecisionMadeV1(
                 event.payload().transactionId(),
                 event.payload().customerId(),

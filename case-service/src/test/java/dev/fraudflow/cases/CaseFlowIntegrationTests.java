@@ -3,6 +3,7 @@ package dev.fraudflow.cases;
 import dev.fraudflow.cases.domain.CaseEntity;
 import dev.fraudflow.cases.domain.CaseRepository;
 import dev.fraudflow.cases.domain.IdempotencyRepository;
+import dev.fraudflow.cases.infrastructure.OutboxPublisher;
 import dev.fraudflow.contracts.EventEnvelope;
 import dev.fraudflow.contracts.EventKind;
 import dev.fraudflow.contracts.EventTopic;
@@ -24,6 +25,7 @@ import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.context.annotation.Import;
 import org.springframework.http.MediaType;
+import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.kafka.core.KafkaTemplate;
 import org.springframework.test.web.servlet.MockMvc;
 import tools.jackson.databind.JsonNode;
@@ -45,7 +47,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 @Import(TestcontainersConfiguration.class)
 @AutoConfigureMockMvc
-@SpringBootTest
+@SpringBootTest(properties = "fraudflow.outbox.publish-delay-ms=600000")
 class CaseFlowIntegrationTests {
 
     @Autowired
@@ -66,10 +68,17 @@ class CaseFlowIntegrationTests {
     @Autowired
     IdempotencyRepository idempotencyRepository;
 
+    @Autowired
+    JdbcTemplate jdbcTemplate;
+
+    @Autowired
+    OutboxPublisher outboxPublisher;
+
     KafkaConsumer<String, String> reviewConsumer;
 
     @BeforeEach
     void setUp() {
+        jdbcTemplate.update("DELETE FROM outbox_events");
         idempotencyRepository.deleteAll();
         caseRepository.deleteAll();
         reviewConsumer = new KafkaConsumer<>(Map.of(
@@ -126,6 +135,9 @@ class CaseFlowIntegrationTests {
                         .content("{\"decision\":\"BLOCK\"}"))
                 .andExpect(status().isConflict());
 
+        assertThat(jdbcTemplate.queryForObject(
+                "SELECT COUNT(*) FROM outbox_events", Long.class)).isEqualTo(1L);
+        assertThat(outboxPublisher.publishBatch()).isEqualTo(1);
         ConsumerRecord<String, String> record = matchingResolution(transactionId);
         JsonNode envelope = objectMapper.readTree(record.value());
         assertThat(envelope.get("correlationId").asText()).isEqualTo(correlationId.toString());

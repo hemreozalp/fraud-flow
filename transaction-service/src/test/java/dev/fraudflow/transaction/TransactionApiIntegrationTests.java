@@ -4,6 +4,7 @@ import dev.fraudflow.contracts.EventTopic;
 import dev.fraudflow.transaction.domain.IdempotencyRepository;
 import dev.fraudflow.transaction.domain.TransactionRepository;
 import dev.fraudflow.transaction.domain.RiskEvidenceRepository;
+import dev.fraudflow.transaction.infrastructure.OutboxPublisher;
 import org.apache.kafka.clients.consumer.ConsumerConfig;
 import org.apache.kafka.clients.consumer.ConsumerRecord;
 import org.apache.kafka.clients.consumer.ConsumerRecords;
@@ -18,6 +19,7 @@ import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.context.annotation.Import;
 import org.springframework.http.MediaType;
+import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.web.servlet.MockMvc;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
@@ -36,7 +38,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 @Import(TestcontainersConfiguration.class)
 @AutoConfigureMockMvc
-@SpringBootTest
+@SpringBootTest(properties = "fraudflow.outbox.publish-delay-ms=600000")
 class TransactionApiIntegrationTests {
 
     @Autowired
@@ -57,10 +59,17 @@ class TransactionApiIntegrationTests {
     @Autowired
     KafkaConnectionDetails kafkaConnectionDetails;
 
+    @Autowired
+    JdbcTemplate jdbcTemplate;
+
+    @Autowired
+    OutboxPublisher outboxPublisher;
+
     KafkaConsumer<String, String> consumer;
 
     @BeforeEach
     void setUp() {
+        jdbcTemplate.update("DELETE FROM outbox_events");
         idempotencyRepository.deleteAll();
         riskEvidenceRepository.deleteAll();
         transactionRepository.deleteAll();
@@ -117,11 +126,20 @@ class TransactionApiIntegrationTests {
                 .andExpect(jsonPath("$.totalElements").value(1));
 
         assertThat(transactionRepository.count()).isEqualTo(1);
+        assertThat(jdbcTemplate.queryForObject(
+                "SELECT COUNT(*) FROM outbox_events", Long.class)).isEqualTo(1L);
+        assertThat(outboxPublisher.publishBatch()).isEqualTo(1);
         ConsumerRecord<String, String> record = matchingRecord(customerId.toString(), transactionId);
         assertThat(record.key()).isEqualTo(customerId.toString());
         JsonNode envelope = objectMapper.readTree(record.value());
         assertThat(envelope.get("eventVersion").asInt()).isEqualTo(1);
         assertThat(envelope.get("correlationId").asText()).isEqualTo(correlationId.toString());
+
+        jdbcTemplate.update("UPDATE outbox_events SET published_at = NULL");
+        assertThat(outboxPublisher.publishBatch()).isEqualTo(1);
+        ConsumerRecord<String, String> replay = matchingRecord(customerId.toString(), transactionId);
+        assertThat(objectMapper.readTree(replay.value()).get("eventId").asText())
+                .isEqualTo(envelope.get("eventId").asText());
     }
 
     @Test

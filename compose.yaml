@@ -21,7 +21,7 @@ services:
       KAFKA_AUTO_CREATE_TOPICS_ENABLE: "false"
       KAFKA_NUM_PARTITIONS: 3
     healthcheck:
-      test: ["CMD-SHELL", "/opt/kafka/bin/kafka-broker-api-versions.sh --bootstrap-server localhost:9092 >/dev/null 2>&1"]
+      test: ["CMD", "bash", "-c", "exec 3<>/dev/tcp/localhost/9092"]
       interval: 5s
       timeout: 5s
       retries: 20
@@ -29,20 +29,24 @@ services:
       - kafka-data:/var/lib/kafka/data
 
   kafka-init:
-    image: apache/kafka-native:4.2.1
+    image: apache/kafka:4.2.1
     depends_on:
       kafka:
         condition: service_healthy
-    entrypoint: ["/bin/sh", "-c"]
-    command: >-
-      for topic in
-      payments.transaction-created.v1
-      payments.risk-decision-made.v1
-      payments.risk-evaluation-timed-out.v1
-      payments.review-resolved.v1;
-      do /opt/kafka/bin/kafka-topics.sh --bootstrap-server kafka:29092
-      --create --if-not-exists --topic $$topic --partitions 3 --replication-factor 1;
-      done
+    entrypoint:
+      - /bin/sh
+      - -c
+      - |
+        for topic in \
+          payments.transaction-created.v1 \
+          payments.risk-decision-made.v1 \
+          payments.risk-evaluation-timed-out.v1 \
+          payments.review-resolved.v1;
+        do
+          /opt/kafka/bin/kafka-topics.sh --bootstrap-server kafka:29092 \
+            --create --if-not-exists --topic "$$topic" \
+            --partitions 3 --replication-factor 1;
+        done
 
   postgres:
     image: postgres:18.4
@@ -58,7 +62,7 @@ services:
       timeout: 5s
       retries: 20
     volumes:
-      - postgres-data:/var/lib/postgresql/data
+      - postgres-data:/var/lib/postgresql
       - ./infrastructure/postgres/init:/docker-entrypoint-initdb.d:ro
 
   redis:
