@@ -9,6 +9,7 @@ import dev.fraudflow.contracts.EventTopic;
 import dev.fraudflow.contracts.RiskDecision;
 import dev.fraudflow.contracts.RiskDecisionMadeV1;
 import dev.fraudflow.contracts.RiskReason;
+import dev.fraudflow.contracts.RiskEvaluationTimedOutV1;
 import org.apache.kafka.clients.consumer.ConsumerConfig;
 import org.apache.kafka.clients.consumer.ConsumerRecord;
 import org.apache.kafka.clients.consumer.ConsumerRecords;
@@ -148,6 +149,27 @@ class CaseFlowIntegrationTests {
         publishRiskDecision(UUID.randomUUID(), allowedTransaction, RiskDecision.ALLOW, 0);
         Thread.sleep(500);
         assertThat(caseRepository.findByTransactionId(allowedTransaction)).isEmpty();
+    }
+
+    @Test
+    void createsOneOpenTimeoutCaseForDuplicateEvent() throws Exception {
+        UUID customerId = UUID.randomUUID();
+        UUID transactionId = UUID.randomUUID();
+        EventEnvelope<RiskEvaluationTimedOutV1> event = new EventEnvelope<>(
+                UUID.randomUUID(), EventKind.RISK_EVALUATION_TIMED_OUT.value(), 1,
+                Instant.now(), UUID.randomUUID(),
+                new RiskEvaluationTimedOutV1(transactionId, customerId));
+        String json = objectMapper.writeValueAsString(event);
+
+        kafkaTemplate.send(EventTopic.RISK_EVALUATION_TIMED_OUT.value(),
+                customerId.toString(), json).get(10, TimeUnit.SECONDS);
+        kafkaTemplate.send(EventTopic.RISK_EVALUATION_TIMED_OUT.value(),
+                customerId.toString(), json).get(10, TimeUnit.SECONDS);
+
+        CaseEntity timeoutCase = awaitCase(transactionId);
+        assertThat(timeoutCase.getType().name()).isEqualTo("RISK_TIMEOUT");
+        assertThat(timeoutCase.getStatus().name()).isEqualTo("OPEN");
+        assertThat(caseRepository.count()).isEqualTo(1);
     }
 
     private void publishRiskDecision(UUID customerId, UUID transactionId,

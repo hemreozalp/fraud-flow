@@ -29,14 +29,16 @@ public class RiskDecisionConsumer {
     @KafkaListener(topics = "payments.risk-decision-made.v1")
     public void consume(String json, @Header(KafkaHeaders.RECEIVED_KEY) String key) {
         EventEnvelope<RiskDecisionMadeV1> event = objectMapper.readValue(json, EVENT_TYPE);
-        if (event.eventVersion() != 1
-                || !EventKind.RISK_DECISION_MADE.value().equals(event.eventType())) {
-            throw new IllegalArgumentException("Unsupported risk decision event type or version");
-        }
-        if (event.payload() == null
-                || !event.payload().customerId().toString().equals(key)) {
-            throw new IllegalArgumentException("Kafka key must match event customerId");
-        }
-        caseService.handleRiskDecision(event.payload(), event.occurredAt());
+        KafkaCorrelation.run(event.correlationId(), () -> {
+            if (event.eventVersion() != 1
+                    || !EventKind.RISK_DECISION_MADE.value().equals(event.eventType())) {
+                throw new IllegalArgumentException("Unsupported risk decision event type or version");
+            }
+            if (event.payload() == null
+                    || !event.payload().customerId().toString().equals(key)) {
+                throw new IllegalArgumentException("Kafka key must match event customerId");
+            }
+            caseService.handleRiskDecision(event);
+        });
     }
 }

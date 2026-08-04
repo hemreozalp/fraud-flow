@@ -13,6 +13,7 @@ import dev.fraudflow.transaction.domain.IdempotencyRepository;
 import dev.fraudflow.transaction.domain.RiskEvidenceRepository;
 import dev.fraudflow.transaction.domain.TransactionEntity;
 import dev.fraudflow.transaction.domain.TransactionRepository;
+import dev.fraudflow.transaction.application.RiskTimeoutService;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -47,6 +48,9 @@ class TransactionStateIntegrationTests {
 
     @Autowired
     ObjectMapper objectMapper;
+
+    @Autowired
+    RiskTimeoutService riskTimeoutService;
 
     @BeforeEach
     void setUp() {
@@ -92,6 +96,25 @@ class TransactionStateIntegrationTests {
         TransactionEntity blocked = savePending(UUID.randomUUID());
         publishDecision(blocked, RiskDecision.BLOCK, 85);
         awaitStatus(blocked.getId(), TransactionStatus.BLOCKED);
+    }
+
+    @Test
+    void timesOutAndKeepsLateRiskAsEvidence() throws Exception {
+        UUID customerId = UUID.randomUUID();
+        Instant createdAt = Instant.now().minusSeconds(31);
+        TransactionEntity transaction = transactionRepository.saveAndFlush(new TransactionEntity(
+                UUID.randomUUID(), customerId, 100_00, Currency.TRY,
+                "pi-test", "ip-test", "device-test", "TR", createdAt));
+
+        riskTimeoutService.scan();
+        awaitStatus(transaction.getId(), TransactionStatus.UNDER_REVIEW);
+        publishDecision(transaction, RiskDecision.ALLOW, 0);
+        awaitEvidenceCount(transaction.getId(), 1);
+
+        assertThat(transactionRepository.findById(transaction.getId()).orElseThrow().getStatus())
+                .isEqualTo(TransactionStatus.UNDER_REVIEW);
+        assertThat(riskEvidenceRepository.findAll()).singleElement()
+                .extracting(evidence -> evidence.isLate()).isEqualTo(true);
     }
 
     private TransactionEntity savePending(UUID customerId) {

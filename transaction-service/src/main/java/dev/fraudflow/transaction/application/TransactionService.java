@@ -45,6 +45,7 @@ public class TransactionService {
     private final TransactionRepository transactionRepository;
     private final IdempotencyRepository idempotencyRepository;
     private final RiskEvidenceRepository riskEvidenceRepository;
+    private final InboxService inboxService;
     private final TransactionEventPublisher eventPublisher;
     private final ObjectMapper objectMapper;
     private final Clock clock;
@@ -54,6 +55,7 @@ public class TransactionService {
     public TransactionService(TransactionRepository transactionRepository,
                               IdempotencyRepository idempotencyRepository,
                               RiskEvidenceRepository riskEvidenceRepository,
+                              InboxService inboxService,
                               TransactionEventPublisher eventPublisher,
                               ObjectMapper objectMapper,
                               Clock clock,
@@ -61,6 +63,7 @@ public class TransactionService {
         this.transactionRepository = transactionRepository;
         this.idempotencyRepository = idempotencyRepository;
         this.riskEvidenceRepository = riskEvidenceRepository;
+        this.inboxService = inboxService;
         this.eventPublisher = eventPublisher;
         this.objectMapper = objectMapper;
         this.clock = clock;
@@ -103,7 +106,7 @@ public class TransactionService {
 
     @Transactional
     public void applyRiskDecision(EventEnvelope<RiskDecisionMadeV1> event) {
-        if (riskEvidenceRepository.existsById(event.eventId())) {
+        if (!inboxService.claim(event.eventId(), event.eventType())) {
             return;
         }
         RiskDecisionMadeV1 decision = event.payload();
@@ -119,6 +122,9 @@ public class TransactionService {
 
     @Transactional
     public void applyReviewResolution(EventEnvelope<ReviewResolvedV1> event) {
+        if (!inboxService.claim(event.eventId(), event.eventType())) {
+            return;
+        }
         ReviewResolvedV1 resolution = event.payload();
         TransactionEntity transaction = transactionRepository.findById(resolution.transactionId())
                 .orElseThrow(() -> new ResourceNotFoundException(

@@ -14,6 +14,7 @@ import dev.fraudflow.contracts.EventKind;
 import dev.fraudflow.contracts.ReviewResolvedV1;
 import dev.fraudflow.contracts.RiskDecision;
 import dev.fraudflow.contracts.RiskDecisionMadeV1;
+import dev.fraudflow.contracts.RiskEvaluationTimedOutV1;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Sort;
@@ -41,6 +42,7 @@ public class CaseService {
 
     private final CaseRepository caseRepository;
     private final IdempotencyRepository idempotencyRepository;
+    private final InboxService inboxService;
     private final CaseEventPublisher eventPublisher;
     private final ObjectMapper objectMapper;
     private final Clock clock;
@@ -49,12 +51,14 @@ public class CaseService {
 
     public CaseService(CaseRepository caseRepository,
                        IdempotencyRepository idempotencyRepository,
+                       InboxService inboxService,
                        CaseEventPublisher eventPublisher,
                        ObjectMapper objectMapper,
                        Clock clock,
                        PlatformTransactionManager transactionManager) {
         this.caseRepository = caseRepository;
         this.idempotencyRepository = idempotencyRepository;
+        this.inboxService = inboxService;
         this.eventPublisher = eventPublisher;
         this.objectMapper = objectMapper;
         this.clock = clock;
@@ -62,7 +66,11 @@ public class CaseService {
     }
 
     @Transactional
-    public void handleRiskDecision(RiskDecisionMadeV1 decision, Instant occurredAt) {
+    public void handleRiskDecision(EventEnvelope<RiskDecisionMadeV1> event) {
+        if (!inboxService.claim(event.eventId(), event.eventType())) {
+            return;
+        }
+        RiskDecisionMadeV1 decision = event.payload();
         if (decision.decision() == RiskDecision.ALLOW
                 || caseRepository.findByTransactionId(decision.transactionId()).isPresent()) {
             return;
@@ -73,7 +81,19 @@ public class CaseService {
                 ? CaseStatus.OPEN : CaseStatus.AUTO_CLOSED;
         caseRepository.save(new CaseEntity(
                 UUID.randomUUID(), decision.transactionId(), decision.customerId(), type, status,
-                decision.decision(), decision.score(), decision.reasons(), occurredAt));
+                decision.decision(), decision.score(), decision.reasons(), event.occurredAt()));
+    }
+
+    @Transactional
+    public void handleRiskTimeout(EventEnvelope<RiskEvaluationTimedOutV1> event) {
+        if (!inboxService.claim(event.eventId(), event.eventType())
+                || caseRepository.findByTransactionId(event.payload().transactionId()).isPresent()) {
+            return;
+        }
+        caseRepository.save(new CaseEntity(
+                UUID.randomUUID(), event.payload().transactionId(), event.payload().customerId(),
+                CaseType.RISK_TIMEOUT, CaseStatus.OPEN, null, 0, java.util.List.of(),
+                event.occurredAt()));
     }
 
     @Transactional(readOnly = true)

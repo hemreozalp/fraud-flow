@@ -49,6 +49,8 @@ class RiskConsumerIntegrationTests {
 
     KafkaConsumer<String, String> consumer;
 
+    KafkaConsumer<String, String> dltConsumer;
+
     @BeforeEach
     void setUp() {
         redisTemplate.getRequiredConnectionFactory().getConnection().serverCommands().flushAll();
@@ -61,11 +63,21 @@ class RiskConsumerIntegrationTests {
                 ConsumerConfig.VALUE_DESERIALIZER_CLASS_CONFIG, StringDeserializer.class
         ));
         consumer.subscribe(List.of(EventTopic.RISK_DECISION_MADE.value()));
+        dltConsumer = new KafkaConsumer<>(Map.of(
+                ConsumerConfig.BOOTSTRAP_SERVERS_CONFIG,
+                String.join(",", kafkaConnectionDetails.getConsumer().getBootstrapServers()),
+                ConsumerConfig.GROUP_ID_CONFIG, "risk-dlt-test-" + UUID.randomUUID(),
+                ConsumerConfig.AUTO_OFFSET_RESET_CONFIG, "earliest",
+                ConsumerConfig.KEY_DESERIALIZER_CLASS_CONFIG, StringDeserializer.class,
+                ConsumerConfig.VALUE_DESERIALIZER_CLASS_CONFIG, StringDeserializer.class
+        ));
+        dltConsumer.subscribe(List.of(EventTopic.TRANSACTION_CREATED.value() + ".dlt"));
     }
 
     @AfterEach
     void tearDown() {
         consumer.close();
+        dltConsumer.close();
     }
 
     @Test
@@ -91,6 +103,26 @@ class RiskConsumerIntegrationTests {
         assertThat(result.get("payload").get("score").asInt()).isZero();
     }
 
+    @Test
+    void sendsUnsupportedEventVersionDirectlyToDlt() throws Exception {
+        UUID customerId = UUID.randomUUID();
+        UUID eventId = UUID.randomUUID();
+        TransactionCreatedV1 payload = new TransactionCreatedV1(
+                UUID.randomUUID(), customerId, 100_00, Currency.TRY,
+                "pi-test", "ip-test", "device-test", "TR");
+        EventEnvelope<TransactionCreatedV1> event = new EventEnvelope<>(
+                eventId, EventKind.TRANSACTION_CREATED.value(), 2,
+                Instant.now(), UUID.randomUUID(), payload);
+        String json = objectMapper.writeValueAsString(event);
+
+        kafkaTemplate.send(EventTopic.TRANSACTION_CREATED.value(), customerId.toString(), json)
+                .get(10, TimeUnit.SECONDS);
+
+        ConsumerRecord<String, String> record = matchingDltRecord(eventId);
+        assertThat(record.key()).isEqualTo(customerId.toString());
+        assertThat(record.value()).isEqualTo(json);
+    }
+
     private ConsumerRecord<String, String> matchingRecord(UUID customerId, UUID transactionId) {
         long deadline = System.nanoTime() + Duration.ofSeconds(15).toNanos();
         while (System.nanoTime() < deadline) {
@@ -105,5 +137,19 @@ class RiskConsumerIntegrationTests {
             }
         }
         throw new AssertionError("Matching risk decision event was not received");
+    }
+
+    private ConsumerRecord<String, String> matchingDltRecord(UUID eventId) {
+        long deadline = System.nanoTime() + Duration.ofSeconds(15).toNanos();
+        while (System.nanoTime() < deadline) {
+            ConsumerRecords<String, String> records = dltConsumer.poll(Duration.ofMillis(500));
+            for (ConsumerRecord<String, String> record : records) {
+                JsonNode json = objectMapper.readTree(record.value());
+                if (eventId.toString().equals(json.get("eventId").asText())) {
+                    return record;
+                }
+            }
+        }
+        throw new AssertionError("Unsupported event did not reach the DLT");
     }
 }

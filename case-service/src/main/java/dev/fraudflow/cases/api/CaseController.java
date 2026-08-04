@@ -17,6 +17,7 @@ import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestAttribute;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
@@ -52,11 +53,10 @@ public class CaseController {
     public ResponseEntity<CaseResponse> resolve(
             @PathVariable UUID id,
             @RequestHeader("Idempotency-Key") @NotBlank @Size(max = 128) String idempotencyKey,
-            @RequestHeader(value = "X-Correlation-Id", required = false) UUID correlationId,
+            @RequestAttribute(CorrelationIdFilter.ATTRIBUTE) UUID correlationId,
             @Valid @RequestBody ResolveCaseRequest request) {
-        UUID effectiveCorrelationId = correlationId == null ? UUID.randomUUID() : correlationId;
         ResolveCaseResult result = caseService.resolve(
-                id, request, idempotencyKey, effectiveCorrelationId);
+                id, request, idempotencyKey, correlationId);
         return ResponseEntity.status(result.status())
                 .header("X-Correlation-Id", result.correlationId().toString())
                 .body(result.response());

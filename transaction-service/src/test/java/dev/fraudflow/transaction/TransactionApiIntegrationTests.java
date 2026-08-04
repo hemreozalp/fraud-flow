@@ -145,6 +145,12 @@ class TransactionApiIntegrationTests {
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(request(UUID.randomUUID(), "EUR")))
                 .andExpect(status().isBadRequest());
+
+        mockMvc.perform(get("/api/v1/transactions")
+                        .header("X-Correlation-Id", "not-a-uuid"))
+                .andExpect(status().isBadRequest())
+                .andExpect(header().exists("X-Correlation-Id"))
+                .andExpect(jsonPath("$.status").value(400));
     }
 
     private ConsumerRecord<String, String> matchingRecord(String customerId, UUID transactionId) {

@@ -39,7 +39,7 @@ public class CaseEntity {
     private CaseStatus status;
 
     @Enumerated(EnumType.STRING)
-    @Column(name = "risk_decision", nullable = false, length = 16)
+    @Column(name = "risk_decision", length = 16)
     private RiskDecision riskDecision;
 
     @Column(name = "risk_score", nullable = false)

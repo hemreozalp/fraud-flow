@@ -2,6 +2,13 @@ package dev.fraudflow.cases.config;
 
 import dev.fraudflow.contracts.EventTopic;
 import org.apache.kafka.clients.admin.NewTopic;
+import org.apache.kafka.common.TopicPartition;
+import org.springframework.kafka.config.ConcurrentKafkaListenerContainerFactory;
+import org.springframework.kafka.core.ConsumerFactory;
+import org.springframework.kafka.core.KafkaTemplate;
+import org.springframework.kafka.listener.ContainerProperties;
+import org.springframework.kafka.listener.DeadLetterPublishingRecoverer;
+import org.springframework.kafka.listener.DefaultErrorHandler;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.kafka.config.TopicBuilder;
@@ -26,7 +33,49 @@ public class CaseConfiguration {
         return topic(EventTopic.REVIEW_RESOLVED);
     }
 
+    @Bean
+    NewTopic riskTimeoutTopic() {
+        return topic(EventTopic.RISK_EVALUATION_TIMED_OUT);
+    }
+
+    @Bean
+    NewTopic riskDecisionDltTopic() {
+        return dltTopic(EventTopic.RISK_DECISION_MADE);
+    }
+
+    @Bean
+    NewTopic riskTimeoutDltTopic() {
+        return dltTopic(EventTopic.RISK_EVALUATION_TIMED_OUT);
+    }
+
+    @Bean
+    DefaultErrorHandler kafkaErrorHandler(KafkaTemplate<String, String> kafkaTemplate) {
+        DeadLetterPublishingRecoverer recoverer = new DeadLetterPublishingRecoverer(
+                kafkaTemplate,
+                (record, exception) -> new TopicPartition(record.topic() + ".dlt", record.partition()));
+        DefaultErrorHandler errorHandler = new DefaultErrorHandler(
+                recoverer, new SequenceBackOff(1000, 5000, 30000));
+        errorHandler.addNotRetryableExceptions(IllegalArgumentException.class);
+        return errorHandler;
+    }
+
+    @Bean(name = "kafkaListenerContainerFactory")
+    ConcurrentKafkaListenerContainerFactory<String, String> kafkaListenerContainerFactory(
+            ConsumerFactory<String, String> consumerFactory,
+            DefaultErrorHandler errorHandler) {
+        ConcurrentKafkaListenerContainerFactory<String, String> factory =
+                new ConcurrentKafkaListenerContainerFactory<>();
+        factory.setConsumerFactory(consumerFactory);
+        factory.setCommonErrorHandler(errorHandler);
+        factory.getContainerProperties().setAckMode(ContainerProperties.AckMode.RECORD);
+        return factory;
+    }
+
     private static NewTopic topic(EventTopic topic) {
         return TopicBuilder.name(topic.value()).partitions(3).replicas(1).build();
+    }
+
+    private static NewTopic dltTopic(EventTopic topic) {
+        return TopicBuilder.name(topic.value() + ".dlt").partitions(3).replicas(1).build();
     }
 }

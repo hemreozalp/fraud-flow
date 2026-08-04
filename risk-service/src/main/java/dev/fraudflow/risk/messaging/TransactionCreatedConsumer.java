@@ -45,6 +45,10 @@ public class TransactionCreatedConsumer {
     @KafkaListener(topics = "payments.transaction-created.v1")
     public void consume(String json, @Header(KafkaHeaders.RECEIVED_KEY) String key) {
         EventEnvelope<TransactionCreatedV1> event = objectMapper.readValue(json, EVENT_TYPE);
+        KafkaCorrelation.run(event.correlationId(), () -> process(event, key));
+    }
+
+    private void process(EventEnvelope<TransactionCreatedV1> event, String key) {
         validate(event, key);
 
         RiskEvaluation evaluation = riskEngine.evaluate(event.payload(), event.occurredAt());

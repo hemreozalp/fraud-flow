@@ -84,4 +84,18 @@ Case Service creates an open case for `REVIEW`, an auto-closed record for `BLOCK
 `POST /api/v1/cases/{id}/resolution`, an `Idempotency-Key` header, and an `ALLOW` or `BLOCK`
 decision. Swagger UI is available at <http://localhost:8083/swagger-ui.html>.
 
+## Resilience behavior
+
+HTTP requests may supply `X-Correlation-Id` as a UUID. When it is absent the service generates one;
+the value is returned in the response and propagated through event envelopes and logging context.
+
+Database-writing consumers claim each event in a `consumed_events` inbox within the same database
+transaction as the business update. Consumer failures retry after 1, 5 and 30 seconds, then the
+original record is published to `<topic>.dlt`. Unsupported event versions and invalid Kafka keys are
+sent directly to the DLT without retrying.
+
+Transactions still in `PENDING_RISK` after 30 seconds move atomically to `UNDER_REVIEW` and publish a
+timeout event. Case Service creates one open `RISK_TIMEOUT` case for that transaction. A risk decision
+arriving later is retained as evidence but cannot overwrite the manual-review state.
+
 Configuration can be overridden with the environment variables declared in each service's `application.yaml`. Local defaults contain development-only credentials and must not be reused outside the local environment.
