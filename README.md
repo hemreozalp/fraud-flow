@@ -70,4 +70,11 @@ Transaction detail and filtered list endpoints are available under `/api/v1/tran
 OpenAPI JSON is at <http://localhost:8081/v3/api-docs> and Swagger UI at
 <http://localhost:8081/swagger-ui.html>.
 
+## Risk evaluation
+
+Risk Service consumes `payments.transaction-created.v1`, evaluates event-time windows in Redis
+with one atomic Lua script and publishes `payments.risk-decision-made.v1`. Customer keys use the
+`{customerId}` Redis hash tag. The current rules and score thresholds are documented in
+`roadmap.md`; device history has a rolling 30-day TTL and temporary blocks last 15 minutes.
+
 Configuration can be overridden with the environment variables declared in each service's `application.yaml`. Local defaults contain development-only credentials and must not be reused outside the local environment.
